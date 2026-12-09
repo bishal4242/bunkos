@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "nextjs",
+  "regions": ["cdg1"],
+  "buildCommand": "pnpm vercel-build",
+  "crons": [
+    { "path": "/api/cron/expire-orders", "schedule": "*/10 * * * *" },
+    { "path": "/api/cron/retention", "schedule": "17 3 * * *" }
+  ],
+  "functions": {
+    "src/app/api/payments/webhook/route.ts": { "maxDuration": 30 }
+  }
+}

@@ -1,0 +1,578 @@
+// BUNA OS — PostgreSQL schema
+// Conventions:
+//  * Money is stored as integer euro cents (Int). Never floats.
+//  * VAT rates are stored in basis points (1000 = 10.00 %).
+//  * Timestamps are timestamptz, written in UTC. Display uses Europe/Paris.
+//  * Orders snapshot product names, prices, options and allergens, so later menu
+//    edits never change historical orders.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL") // pooled connection (runtime)
+  directUrl = env("DIRECT_URL") // direct connection (migrations)
+}
+
+// ───────────────────────────── Enums ─────────────────────────────
+
+enum RoleKey {
+  OWNER
+  ADMIN
+  EMPLOYEE
+}
+
+enum PublishStatus {
+  DRAFT
+  PENDING_APPROVAL
+  PUBLISHED
+  ARCHIVED
+}
+
+enum OptionSelection {
+  SINGLE
+  MULTIPLE
+}
+
+enum AllergenPresence {
+  CONTAINS
+  MAY_CONTAIN
+}
+
+enum TableStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum OccupancyStatus {
+  FREE
+  OCCUPIED
+  NEEDS_CLEANING
+}
+
+enum OrderType {
+  DINE_IN
+  TAKEAWAY
+}
+
+enum OrderStatus {
+  PENDING_PAYMENT
+  PAID
+  ACCEPTED
+  PREPARING
+  READY
+  COMPLETED
+  CANCELLED
+  EXPIRED
+}
+
+enum PaymentStatus {
+  REQUIRES_PAYMENT
+  PROCESSING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+enum RefundStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+enum HoursScope {
+  SHOP
+  KITCHEN
+}
+
+enum PrivacyRequestType {
+  ACCESS
+  DELETION
+}
+
+enum PrivacyRequestStatus {
+  OPEN
+  COMPLETED
+  REJECTED
+}
+
+// ─────────────────────── Identity & access ───────────────────────
+
+model User {
+  id          String    @id @default(uuid()) @db.Uuid
+  authUserId  String    @unique // Supabase Auth user id
+  email       String    @unique
+  displayName String
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
+  employee    Employee?
+  auditLogs   AuditLog[]
+}
+
+model Role {
+  id          String     @id @default(uuid()) @db.Uuid
+  key         RoleKey    @unique
+  label       String
+  description String
+  employees   Employee[]
+}
+
+model Employee {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @unique @db.Uuid
+  roleId    String    @db.Uuid
+  active    Boolean   @default(true)
+  revokedAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @db.Timestamptz(3)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      Role      @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@index([roleId])
+}
+
+// ───────────────────────────── Menu ─────────────────────────────
+
+model Category {
+  id            String        @id @default(uuid()) @db.Uuid
+  slug          String        @unique
+  nameFr        String
+  nameEn        String
+  descriptionFr String?
+  descriptionEn String?
+  position      Int           @default(0)
+  status        PublishStatus @default(DRAFT)
+  createdAt     DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime      @updatedAt @db.Timestamptz(3)
+  products      Product[]
+
+  @@index([status, position])
+}
+
+model Product {
+  id               String            @id @default(uuid()) @db.Uuid
+  slug             String            @unique
+  categoryId       String            @db.Uuid
+  nameFr           String
+  nameEn           String
+  descriptionFr    String?
+  descriptionEn    String?
+  ingredientsFr    String?
+  ingredientsEn    String?
+  basePriceCents   Int
+  vatRateBps       Int
+  status           PublishStatus     @default(DRAFT)
+  isAvailable      Boolean           @default(true)
+  requiresKitchen  Boolean           @default(false)
+  featured         Boolean           @default(false)
+  popular          Boolean           @default(false)
+  position         Int               @default(0)
+  prepMinutes      Int?
+  dietaryTags      String[]          @default([])
+  allergensVerified Boolean          @default(false)
+  reviewNotes      String[]          @default([]) // fields that still need management verification
+  sourceRef        String? // provenance of imported data
+  approvedAt       DateTime?         @db.Timestamptz(3)
+  approvedByUserId String?           @db.Uuid
+  createdAt        DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime          @updatedAt @db.Timestamptz(3)
+  category         Category          @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  images           ProductImage[]
+  variants         ProductVariant[]
+  options          ProductOption[]
+  allergens        ProductAllergen[]
+  inventory        Inventory?
+  orderItems       OrderItem[]
+
+  @@index([categoryId, status, position])
+  @@index([status])
+}
+
+model ProductImage {
+  id             String   @id @default(uuid()) @db.Uuid
+  productId      String   @db.Uuid
+  storagePath    String
+  url            String
+  altFr          String
+  altEn          String
+  position       Int      @default(0)
+  rightsConfirmed Boolean @default(false)
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+  product        Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId, position])
+}
+
+// A variant replaces the base price (sizes, flavours with their own price).
+model ProductVariant {
+  id          String  @id @default(uuid()) @db.Uuid
+  productId   String  @db.Uuid
+  key         String
+  nameFr      String
+  nameEn      String
+  priceCents  Int
+  isDefault   Boolean @default(false)
+  isAvailable Boolean @default(true)
+  position    Int     @default(0)
+  product     Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, key])
+}
+
+// An option group (milk, extra shot, syrup, temperature…) with priced values.
+model ProductOption {
+  id        String               @id @default(uuid()) @db.Uuid
+  productId String               @db.Uuid
+  key       String
+  nameFr    String
+  nameEn    String
+  selection OptionSelection      @default(SINGLE)
+  required  Boolean              @default(false)
+  minSelect Int                  @default(0)
+  maxSelect Int                  @default(1)
+  position  Int                  @default(0)
+  product   Product              @relation(fields: [productId], references: [id], onDelete: Cascade)
+  values    ProductOptionValue[]
+
+  @@unique([productId, key])
+}
+
+model ProductOptionValue {
+  id              String        @id @default(uuid()) @db.Uuid
+  optionId        String        @db.Uuid
+  key             String
+  nameFr          String
+  nameEn          String
+  priceDeltaCents Int           @default(0)
+  isDefault       Boolean       @default(false)
+  isAvailable     Boolean       @default(true)
+  position        Int           @default(0)
+  option          ProductOption @relation(fields: [optionId], references: [id], onDelete: Cascade)
+
+  @@unique([optionId, key])
+}
+
+// The 14 allergens of EU Regulation 1169/2011, Annex II.
+model Allergen {
+  id       String            @id @default(uuid()) @db.Uuid
+  code     String            @unique
+  nameFr   String
+  nameEn   String
+  products ProductAllergen[]
+}
+
+model ProductAllergen {
+  productId        String           @db.Uuid
+  allergenId       String           @db.Uuid
+  presence         AllergenPresence @default(CONTAINS)
+  verifiedAt       DateTime?        @db.Timestamptz(3)
+  verifiedByUserId String?          @db.Uuid
+  product          Product          @relation(fields: [productId], references: [id], onDelete: Cascade)
+  allergen         Allergen         @relation(fields: [allergenId], references: [id], onDelete: Restrict)
+
+  @@id([productId, allergenId])
+  @@index([allergenId])
+}
+
+model Inventory {
+  id                String   @id @default(uuid()) @db.Uuid
+  productId         String   @unique @db.Uuid
+  trackStock        Boolean  @default(false)
+  quantity          Int      @default(0)
+  lowStockThreshold Int      @default(5)
+  updatedAt         DateTime @updatedAt @db.Timestamptz(3)
+  product           Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+}
+
+// ───────────────────────── Tables & QR ─────────────────────────
+
+model CoffeeTable {
+  id            String          @id @default(uuid()) @db.Uuid
+  number        Int             @unique
+  label         String?
+  seats         Int             @default(2)
+  status        TableStatus     @default(ACTIVE)
+  occupancy     OccupancyStatus @default(FREE)
+  occupiedSince DateTime?       @db.Timestamptz(3)
+  createdAt     DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime        @updatedAt @db.Timestamptz(3)
+  qrTokens      QRToken[]
+  sessions      TableSession[]
+  orders        Order[]
+}
+
+// Only the SHA-256 hash of a QR token is stored; the token itself appears only on the printed code.
+model QRToken {
+  id              String         @id @default(uuid()) @db.Uuid
+  tableId         String         @db.Uuid
+  tokenHash       String         @unique
+  tokenHint       String // first characters, for identifying a printed code
+  createdByUserId String?        @db.Uuid
+  createdAt       DateTime       @default(now()) @db.Timestamptz(3)
+  revokedAt       DateTime?      @db.Timestamptz(3)
+  table           CoffeeTable    @relation(fields: [tableId], references: [id], onDelete: Cascade)
+  sessions        TableSession[]
+
+  @@index([tableId, revokedAt])
+}
+
+model TableSession {
+  id          String      @id @default(uuid()) @db.Uuid
+  tableId     String      @db.Uuid
+  qrTokenId   String      @db.Uuid
+  createdAt   DateTime    @default(now()) @db.Timestamptz(3)
+  expiresAt   DateTime    @db.Timestamptz(3)
+  revokedAt   DateTime?   @db.Timestamptz(3)
+  table       CoffeeTable @relation(fields: [tableId], references: [id], onDelete: Cascade)
+  qrToken     QRToken     @relation(fields: [qrTokenId], references: [id], onDelete: Cascade)
+  orders      Order[]
+
+  @@index([tableId])
+  @@index([expiresAt])
+}
+
+// ─────────────────────── Guest Wi-Fi sessions ───────────────────────
+
+model NetworkSession {
+  id                 String    @id @default(uuid()) @db.Uuid
+  provider           String
+  assertionNonceHash String    @unique // replay protection for captive-portal assertions
+  deviceRefHash      String?
+  createdAt          DateTime  @default(now()) @db.Timestamptz(3)
+  expiresAt          DateTime  @db.Timestamptz(3)
+  revokedAt          DateTime? @db.Timestamptz(3)
+  lastUsedAt         DateTime? @db.Timestamptz(3)
+  orders             Order[]
+
+  @@index([expiresAt])
+}
+
+// ───────────────────────────── Orders ─────────────────────────────
+
+model Order {
+  id               String           @id @default(uuid()) @db.Uuid
+  orderNumber      Int // daily sequence shown to staff
+  type             OrderType
+  status           OrderStatus      @default(PENDING_PAYMENT)
+  serviceDate      DateTime         @db.Date // Paris calendar day
+  tableId          String?          @db.Uuid
+  tableSessionId   String?          @db.Uuid
+  networkSessionId String?          @db.Uuid
+  collectionNumber Int?
+  accessTokenHash  String
+  idempotencyKey   String           @unique
+  locale           String           @default("fr")
+  customerNote     String?
+  subtotalCents    Int
+  vatCents         Int
+  totalCents       Int
+  currency         String           @default("EUR")
+  needsAttention   Boolean          @default(false)
+  attentionReason  String?
+  estimatedReadyAt DateTime?        @db.Timestamptz(3)
+  paidAt           DateTime?        @db.Timestamptz(3)
+  acceptedAt       DateTime?        @db.Timestamptz(3)
+  preparingAt      DateTime?        @db.Timestamptz(3)
+  readyAt          DateTime?        @db.Timestamptz(3)
+  completedAt      DateTime?        @db.Timestamptz(3)
+  cancelledAt      DateTime?        @db.Timestamptz(3)
+  cancelReason     String?
+  createdAt        DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime         @updatedAt @db.Timestamptz(3)
+  table            CoffeeTable?     @relation(fields: [tableId], references: [id], onDelete: SetNull)
+  tableSession     TableSession?    @relation(fields: [tableSessionId], references: [id], onDelete: SetNull)
+  networkSession   NetworkSession?  @relation(fields: [networkSessionId], references: [id], onDelete: SetNull)
+  items            OrderItem[]
+  payment          Payment?
+  statusEvents     OrderStatusEvent[]
+
+  @@unique([serviceDate, orderNumber])
+  @@unique([serviceDate, collectionNumber])
+  @@index([status, createdAt])
+  @@index([tableId, status])
+  @@index([createdAt])
+}
+
+model OrderItem {
+  id                 String            @id @default(uuid()) @db.Uuid
+  orderId            String            @db.Uuid
+  productId          String?           @db.Uuid
+  productSlug        String
+  productNameFr      String
+  productNameEn      String
+  variantKey         String?
+  variantNameFr      String?
+  variantNameEn      String?
+  unitPriceCents     Int // variant/base price + option deltas
+  quantity           Int
+  lineTotalCents     Int
+  vatRateBps         Int
+  allergenSnapshot   Json // [{code, presence, verified}]
+  allergensVerified  Boolean
+  unavailable        Boolean           @default(false)
+  order              Order             @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product            Product?          @relation(fields: [productId], references: [id], onDelete: SetNull)
+  options            OrderItemOption[]
+
+  @@index([orderId])
+  @@index([productId])
+}
+
+model OrderItemOption {
+  id              String    @id @default(uuid()) @db.Uuid
+  orderItemId     String    @db.Uuid
+  optionKey       String
+  optionNameFr    String
+  optionNameEn    String
+  valueKey        String
+  valueNameFr     String
+  valueNameEn     String
+  priceDeltaCents Int
+  orderItem       OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+
+  @@index([orderItemId])
+}
+
+model OrderStatusEvent {
+  id          String       @id @default(uuid()) @db.Uuid
+  orderId     String       @db.Uuid
+  fromStatus  OrderStatus?
+  toStatus    OrderStatus
+  actor       String // "system", "stripe", or a User id
+  reason      String?
+  createdAt   DateTime     @default(now()) @db.Timestamptz(3)
+  order       Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, createdAt])
+}
+
+// Atomic per-day counters for order numbers and takeaway collection numbers.
+model DailyCounter {
+  serviceDate DateTime @db.Date
+  kind        String
+  value       Int
+
+  @@id([serviceDate, kind])
+}
+
+// ──────────────────────────── Payments ────────────────────────────
+
+model Payment {
+  id                    String         @id @default(uuid()) @db.Uuid
+  orderId               String         @unique @db.Uuid
+  provider              String         @default("stripe")
+  stripePaymentIntentId String?        @unique
+  amountCents           Int
+  currency              String         @default("EUR")
+  status                PaymentStatus  @default(REQUIRES_PAYMENT)
+  refundedCents         Int            @default(0)
+  failureCode           String?
+  createdAt             DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime       @updatedAt @db.Timestamptz(3)
+  order                 Order          @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  events                PaymentEvent[]
+  refunds               Refund[]
+
+  @@index([status, createdAt])
+}
+
+model PaymentEvent {
+  id            String    @id @default(uuid()) @db.Uuid
+  paymentId     String?   @db.Uuid
+  stripeEventId String    @unique
+  type          String
+  summary       Json
+  receivedAt    DateTime  @default(now()) @db.Timestamptz(3)
+  payment       Payment?  @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+
+  @@index([paymentId])
+}
+
+model Refund {
+  id                String       @id @default(uuid()) @db.Uuid
+  paymentId         String       @db.Uuid
+  stripeRefundId    String?      @unique
+  idempotencyKey    String       @unique
+  amountCents       Int
+  reason            String
+  status            RefundStatus @default(PENDING)
+  requestedByUserId String?      @db.Uuid // null when the refund was made in the Stripe Dashboard
+  createdAt         DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime     @updatedAt @db.Timestamptz(3)
+  payment           Payment      @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  @@index([paymentId])
+}
+
+// ──────────────────────── Business settings ────────────────────────
+
+model OpeningHours {
+  id       String     @id @default(uuid()) @db.Uuid
+  scope    HoursScope
+  weekday  Int // ISO weekday 1 = Monday … 7 = Sunday
+  opensAt  String // "HH:MM" Europe/Paris
+  closesAt String
+  closed   Boolean    @default(false)
+
+  @@unique([scope, weekday])
+}
+
+model BusinessSettings {
+  id                   Int      @id @default(1)
+  acceptOrders         Boolean  @default(true)
+  acceptTakeaway       Boolean  @default(true)
+  acceptDineIn         Boolean  @default(true)
+  requireNetworkAuth   Boolean  @default(true)
+  defaultVatRateBps    Int      @default(1000)
+  vatVerified          Boolean  @default(false)
+  dineInPrepMinutes    Int      @default(8)
+  takeawayPrepMinutes  Int      @default(8)
+  perItemPrepMinutes   Int      @default(2)
+  orderPaymentTtlMin   Int      @default(30)
+  tableSessionHours    Int      @default(3)
+  networkSessionMin    Int      @default(120)
+  retentionDays        Int      @default(400)
+  languages            String[] @default(["fr", "en"])
+  currency             String   @default("EUR")
+  timezone             String   @default("Europe/Paris")
+  updatedAt            DateTime @updatedAt @db.Timestamptz(3)
+}
+
+// ────────────────────────── Audit & safety ──────────────────────────
+
+model AuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  actorUserId String?  @db.Uuid
+  action      String
+  entityType  String
+  entityId    String?
+  metadata    Json     @default("{}")
+  ipHash      String?
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  actor       User?    @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([entityType, entityId])
+  @@index([actorUserId])
+}
+
+model RateLimitBucket {
+  key         String   @id
+  count       Int
+  windowStart DateTime @db.Timestamptz(3)
+}
+
+model PrivacyRequest {
+  id           String               @id @default(uuid()) @db.Uuid
+  type         PrivacyRequestType
+  contactEmail String
+  details      String?
+  status       PrivacyRequestStatus @default(OPEN)
+  createdAt    DateTime             @default(now()) @db.Timestamptz(3)
+  resolvedAt   DateTime?            @db.Timestamptz(3)
+
+  @@index([status, createdAt])
+}
