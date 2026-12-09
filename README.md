@@ -25,6 +25,16 @@ Next.js 15 (App Router) · TypeScript strict · Tailwind CSS 4 · Prisma 6 / Pos
 ### What was verified while building
 The build sandbox had no access to the npm registry, so Next.js, Prisma, Stripe and Vitest could not be installed there. Verified: unit + security tests (via a Vitest-compatible runner), strict TypeScript on all framework-free modules, both migrations and all DB constraints/triggers on real PostgreSQL 16, counter concurrency, full menu seed, analytics SQL, Realtime RLS policies, syntax and import resolution for all source files. **Your first commands should be** `pnpm install && pnpm typecheck && pnpm lint && pnpm test && pnpm build` — fix anything they report before deploying.
 
+## Easiest deploy (Vercel + Supabase, no keys to copy)
+
+1. Import the GitHub repo in Vercel.
+2. Vercel → your project → **Storage → Create Database → Supabase** → connect it to the project (Production + Preview). This sets all database and Supabase variables automatically.
+3. Vercel → **Settings → Environment Variables**, add only: `OWNER_EMAIL`, `OWNER_NAME`, `OWNER_PASSWORD` (12+ characters).
+4. **Redeploy.** The build applies migrations, Realtime policies, seeds the BUNA menu, creates the owner and the photo bucket.
+5. Open `/staff/login`, enrol an authenticator app, publish products in **Admin → Validation du menu**.
+
+Signing secrets are derived from Supabase's JWT secret unless you set them yourself. Payments stay off ("paiement indisponible") until you add `STRIPE_SECRET_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` and `STRIPE_WEBHOOK_SECRET`. On a production deployment, ordering also needs the Wi-Fi gate: until a router adapter exists, untick **Exiger le Wi-Fi invités** in Admin → Paramètres to test ordering. Vercel only sends the cron header when `CRON_SECRET` is set explicitly.
+
 ## Quick start (local)
 
 ```bash

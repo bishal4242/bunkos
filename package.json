@@ -24,7 +24,7 @@
     "db:seed": "tsx prisma/seed.ts",
     "menu:import": "tsx scripts/import-menu.ts",
     "owner:bootstrap": "tsx scripts/bootstrap-owner.ts",
-    "vercel-build": "prisma generate && prisma migrate deploy && next build"
+    "vercel-build": "node scripts/vercel-build.mjs"
   },
   "dependencies": {
     "@prisma/client": "^6.16.2",

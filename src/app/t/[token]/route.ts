@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { env } from "@/lib/env";
 import { log } from "@/lib/logger";
 import { ipHash } from "@/lib/security/request";
 import { hit, isBlocked } from "@/lib/security/rate-limit";
@@ -15,7 +14,7 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(req: Request, ctx: { params: Promise<{ token: string }> }) {
   const { token } = await ctx.params;
-  const base = env().APP_URL;
+  const base = req.url;
   const subject = ipHash(req.headers);
 
   const scans = await hit("qrScan", subject);

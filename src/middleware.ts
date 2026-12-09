@@ -21,8 +21,9 @@ export async function middleware(request: NextRequest) {
   const path = request.nextUrl.pathname;
   const staffArea = path.startsWith("/kitchen") || path.startsWith("/admin") || path.startsWith("/staff");
 
-  if (staffArea && process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
-    const supabase = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY, {
+  const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  if (staffArea && process.env.NEXT_PUBLIC_SUPABASE_URL && supabaseKey) {
+    const supabase = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL, supabaseKey, {
       cookies: {
         getAll: () => request.cookies.getAll(),
         setAll: (items) => {

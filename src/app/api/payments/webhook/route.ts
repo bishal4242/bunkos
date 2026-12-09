@@ -17,13 +17,15 @@ export const runtime = "nodejs";
  * 3. Return 2xx only after the database commit; on error return 500 so Stripe retries.
  */
 export async function POST(req: Request) {
+  const webhookSecret = env().STRIPE_WEBHOOK_SECRET;
+  if (!webhookSecret) return NextResponse.json({ error: "PAYMENTS_NOT_CONFIGURED" }, { status: 503 });
   const signature = req.headers.get("stripe-signature");
   if (!signature) return NextResponse.json({ error: "MISSING_SIGNATURE" }, { status: 400 });
 
   const raw = await req.text();
   let event: Stripe.Event;
   try {
-    event = stripe().webhooks.constructEvent(raw, signature, env().STRIPE_WEBHOOK_SECRET);
+    event = stripe().webhooks.constructEvent(raw, signature, webhookSecret);
   } catch {
     log.warn("webhook_signature_invalid");
     return NextResponse.json({ error: "INVALID_SIGNATURE" }, { status: 400 });

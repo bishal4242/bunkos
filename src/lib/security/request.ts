@@ -23,10 +23,12 @@ export function ipHash(headers: Headers): string {
  * Cookies are also SameSite=Lax and the API only accepts application/json bodies.
  */
 export function assertSameOrigin(req: Request): void {
-  const expected = new URL(env().APP_URL).origin;
+  const allowed = new Set([new URL(env().APP_URL).origin]);
+  const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host");
+  if (host) allowed.add(`${req.headers.get("x-forwarded-proto") ?? new URL(req.url).protocol.replace(":", "")}://${host}`);
   const origin = req.headers.get("origin");
   if (origin) {
-    if (origin !== expected) throw new ApiError(403, "CROSS_ORIGIN_REJECTED");
+    if (!allowed.has(origin)) throw new ApiError(403, "CROSS_ORIGIN_REJECTED");
     return;
   }
   const site = req.headers.get("sec-fetch-site");

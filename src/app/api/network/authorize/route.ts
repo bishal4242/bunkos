@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { env } from "@/lib/env";
 import { log } from "@/lib/logger";
 import { ipHash } from "@/lib/security/request";
 import { hit } from "@/lib/security/rate-limit";
@@ -14,7 +13,7 @@ export const dynamic = "force-dynamic";
  * With no adapter configured this always refuses (fail closed).
  */
 async function handle(req: Request): Promise<Response> {
-  const base = env().APP_URL;
+  const base = req.url;
   const limited = await hit("networkAuthorize", ipHash(req.headers));
   if (!limited.allowed) return NextResponse.redirect(new URL("/?network=rate_limited", base), 303);
 

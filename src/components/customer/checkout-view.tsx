@@ -15,7 +15,8 @@ import { checkoutAttemptKey, clearCheckoutAttempt, rememberOrder, tokenFor } fro
 import { useCart } from "./cart-provider";
 import { NOTE_KEY } from "./cart-view";
 
-const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY!);
+const publishableKey = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
+const stripePromise = publishableKey ? loadStripe(publishableKey) : null;
 
 const appearance: Appearance = {
   theme: "flat",
@@ -142,7 +143,7 @@ export function CheckoutView({ tableNumber }: { tableNumber: number | null }) {
             </Button>
           </Card>
         ) : null}
-        {created?.clientSecret ? (
+        {created?.clientSecret && stripePromise ? (
           <Elements stripe={stripePromise} options={{ clientSecret: created.clientSecret, appearance, locale }}>
             <PaymentForm orderId={created.orderId} totalCents={created.totalCents} fingerprint={fingerprint} />
           </Elements>

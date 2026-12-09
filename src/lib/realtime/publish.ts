@@ -21,7 +21,8 @@ export async function publishKitchenEvent(event: KitchenEvent): Promise<void> {
       headers: {
         "Content-Type": "application/json",
         apikey: SUPABASE_SERVICE_ROLE_KEY,
-        Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+        // Legacy service_role keys are JWTs; new "sb_secret_" keys go in the apikey header only.
+        ...(SUPABASE_SERVICE_ROLE_KEY.startsWith("eyJ") ? { Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}` } : {}),
       },
       body: JSON.stringify({ messages: [{ topic: KITCHEN_TOPIC, event: "order", payload: event, private: true }] }),
       signal: AbortSignal.timeout(3000),

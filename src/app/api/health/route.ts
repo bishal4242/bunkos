@@ -28,7 +28,7 @@ export async function GET() {
       status: ok ? "ok" : "degraded",
       database,
       networkAuth,
-      stripeMode: process.env.STRIPE_SECRET_KEY?.startsWith("sk_live_") ? "live" : "test",
+      stripeMode: !process.env.STRIPE_SECRET_KEY ? "not_configured" : process.env.STRIPE_SECRET_KEY.startsWith("sk_live_") ? "live" : "test",
       environment: process.env.VERCEL_ENV ?? process.env.NODE_ENV,
       commit: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ?? null,
       ms: Date.now() - started,
