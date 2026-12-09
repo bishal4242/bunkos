@@ -43,5 +43,5 @@ All responses are JSON with `Cache-Control: no-store` unless stated. Errors: `{ 
 Admin pages use Server Actions (`src/app/(admin)/admin/actions.ts`) with the same permission checks.
 
 ## Cron (Vercel, `Authorization: Bearer $CRON_SECRET`)
-- `GET /api/cron/expire-orders` every 10 min — cancels abandoned PaymentIntents, expires orders.
+- `GET /api/cron/expire-orders` daily at 04:00 UTC (Vercel Hobby allows only daily crons; on Pro you can set `*/10 * * * *`) — cancels abandoned PaymentIntents, expires orders.
 - `GET /api/cron/retention` daily — GDPR retention, rate-limit housekeeping.

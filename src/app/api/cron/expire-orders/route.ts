@@ -6,7 +6,7 @@ import { expireStaleOrders } from "@/services/payment-service";
 
 export const dynamic = "force-dynamic";
 
-/** Vercel Cron (every 10 min): cancel abandoned PaymentIntents and expire their orders. */
+/** Vercel Cron (daily on Hobby, every 10 min recommended on Pro): cancel abandoned PaymentIntents and expire their orders. */
 export async function GET(req: Request) {
   const auth = req.headers.get("authorization") ?? "";
   if (!constantTimeEqual(auth, `Bearer ${env().CRON_SECRET}`)) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
