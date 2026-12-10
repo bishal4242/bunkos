@@ -42,13 +42,7 @@ export function KitchenBoard({ initialOrders, staffName, canCancel, isManager }:
     chime.play();
     toast(`Nouvelle commande n° ${o.orderNumber}`, "info");
     setFlash((f) => new Set(f).add(o.id));
-    setTimeout(() => {
-  setFlash((f) => {
-    const next = new Set(f);
-    next.delete(o.id);
-    return next;
-  });
-}, 6000);
+    setTimeout(() => setFlash((f) => ((f.delete(o.id), new Set(f))), 6000));
   });
 
   useEffect(() => {
