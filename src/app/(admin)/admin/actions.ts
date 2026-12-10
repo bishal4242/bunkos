@@ -349,10 +349,11 @@ export async function inviteEmployee(input: unknown): Promise<ActionResult> {
     const email = data.email.toLowerCase();
     if (await prisma.user.findUnique({ where: { email } })) return { ok: false, error: "Un compte existe déjà pour cet e-mail." };
     const { data: invited, error } = await supabaseAdmin().auth.admin.inviteUserByEmail(email, { redirectTo: `${env().APP_URL}/staff/login` });
-    if (error || !invited.user) return { ok: false, error: "Invitation impossible." };
+    const authUser = invited?.user;
+    if (error || !authUser) return { ok: false, error: "Invitation impossible." };
     const role = await prisma.role.findUniqueOrThrow({ where: { key: data.role } });
     await prisma.$transaction(async (tx) => {
-      const user = await tx.user.create({ data: { authUserId: invited.user.id, email, displayName: data.displayName, employee: { create: { roleId: role.id } } } });
+      const user = await tx.user.create({ data: { authUserId: authUser.id, email, displayName: data.displayName, employee: { create: { roleId: role.id } } } });
       await audit({ actorUserId: staff.userId, action: "employee.invited", entityType: "User", entityId: user.id, metadata: { role: data.role }, ipHash: await ip() }, tx);
     });
     revalidatePath("/admin/employees");

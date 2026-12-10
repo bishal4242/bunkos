@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type Stripe from "stripe";
 import { prisma } from "@/lib/database/prisma";
 import { sha256Hex } from "@/lib/security/crypto";
 import { parisServiceDate } from "@/lib/time";
@@ -92,5 +93,5 @@ export function intentEvent(type: string, pi: { id: string; amount: number; amou
         cancellation_reason: null,
       },
     },
-  } as unknown as import("stripe").Stripe.Event;
+  } as unknown as Stripe.Event;
 }

@@ -57,7 +57,8 @@ export function useKitchenFeed(initial: KitchenOrder[], onNewPaid: (order: Kitch
       channel = supabase
         .channel("kitchen", { config: { private: true } })
         .on("broadcast", { event: "order" }, () => void refresh())
-        .subscribe((s) => {
+        .subscribe((status) => {
+          const s = String(status);
           if (s === "SUBSCRIBED") {
             setStatus("live");
             void refresh(); // catch up on anything missed while connecting

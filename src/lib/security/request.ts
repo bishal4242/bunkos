@@ -7,13 +7,15 @@ import { pseudonymize } from "./crypto";
  * Client IP as seen by Vercel's edge. Used only for rate limiting and stored only as a keyed
  * hash. IP addresses are never used to decide whether someone is on the guest Wi-Fi.
  */
-export function clientIp(headers: Headers): string {
+type HeaderReader = Pick<Headers, "get">;
+
+export function clientIp(headers: HeaderReader): string {
   const forwarded = headers.get("x-forwarded-for");
   if (forwarded) return forwarded.split(",")[0]!.trim();
   return headers.get("x-real-ip") ?? "0.0.0.0";
 }
 
-export function ipHash(headers: Headers): string {
+export function ipHash(headers: HeaderReader): string {
   return pseudonymize(env().PSEUDONYM_SECRET, `ip:${clientIp(headers)}`);
 }
 

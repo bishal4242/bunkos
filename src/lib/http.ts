@@ -19,7 +19,9 @@ export class ApiError extends Error {
 }
 
 export function json<T>(data: T, init?: ResponseInit): NextResponse {
-  return NextResponse.json(data, { ...init, headers: { "Cache-Control": "no-store", ...(init?.headers ?? {}) } });
+  const headers = new Headers(init?.headers);
+  if (!headers.has("Cache-Control")) headers.set("Cache-Control", "no-store");
+  return NextResponse.json(data, { ...init, headers });
 }
 
 export function errorResponse(error: unknown, context: Record<string, unknown> = {}): NextResponse {

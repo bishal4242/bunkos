@@ -58,7 +58,7 @@ export function KitchenBoard({ initialOrders, staffName, canCancel, isManager }:
 
   const visible = useMemo(() => orders.filter((o) => filter === "ALL" || o.type === filter), [orders, filter]);
 
-  async function advance(order: KitchenOrder, to: string) {
+  async function advance(order: KitchenOrder, to: KitchenOrder["status"]) {
     setBusy(order.id);
     // Optimistic move; rolled back if the server refuses.
     const previous = orders;

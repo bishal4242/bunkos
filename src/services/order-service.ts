@@ -204,9 +204,11 @@ export async function transitionOrder(orderId: string, to: OrderStatus, staff: S
     if (!order) throw new ApiError(404, "ORDER_NOT_FOUND");
     assertTransition(order.status, to, actor);
     const column = STATUS_TIMESTAMP[to];
+    const stamps: Prisma.OrderUpdateManyMutationInput = {};
+    if (column) stamps[column] = now;
     const updated = await tx.order.updateMany({
       where: { id: orderId, status: order.status },
-      data: { status: to, ...(column ? { [column]: now } : {}), ...(to === "CANCELLED" ? { cancelReason: reason ?? null } : {}) },
+      data: { ...stamps, status: to, ...(to === "CANCELLED" ? { cancelReason: reason ?? null } : {}) },
     });
     if (updated.count !== 1) throw new ApiError(409, "ORDER_CHANGED_CONCURRENTLY");
     await tx.orderStatusEvent.create({ data: { orderId, fromStatus: order.status, toStatus: to, actor: staff.userId, reason: reason ?? null } });
